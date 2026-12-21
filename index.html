@@ -57,6 +57,18 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 .act button{flex:1;min-height:44px}
 .empty{text-align:center;color:var(--sub);padding:20px 0}
 .tag{display:inline-block;margin-left:6px;padding:0 8px;border-radius:10px;background:var(--chip);color:var(--ac);font-size:12px;font-weight:600}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+.cal .wd{font-size:11px;color:var(--sub);padding:2px 0}
+.cd{min-width:0;min-height:50px;padding:3px 0;border-radius:10px;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:2px;font-weight:400}
+.cd i{font-style:normal;font-size:12px;color:var(--sub)}
+.cd b{font-size:10px;line-height:1.1}
+.cd.on{outline:2px solid var(--ac)}.cd.td i{color:var(--ac);font-weight:700}
+.cd.no{background:transparent;pointer-events:none}
+details.imp{border-top:1px solid var(--line);padding:10px 0;margin-top:6px}
+details.imp summary{cursor:pointer;font-size:14px}
+.ck{display:flex;gap:10px;align-items:flex-start;margin:8px 0 0;font-size:13px;color:var(--tx);font-weight:400}
+.ck input{width:22px;min-height:22px;height:22px;flex:none;padding:0;margin-top:2px}
+.ck em{display:block;font-style:normal;color:var(--sub);font-size:12px}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:24px;z-index:20}
 #modal[hidden],[hidden]{display:none!important}
 #modal>div{background:var(--card);border-radius:18px;padding:20px;width:100%;max-width:360px}
@@ -83,6 +95,13 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
     <div class="mini"><small>投入額合計</small><b id="dSp">-</b></div>
     <div class="mini"><small>獲得数合計</small><b id="dCt">-</b></div>
   </div>
+</section>
+
+<section class="card">
+  <h2>収支カレンダー</h2>
+  <div class="row" style="margin:0 0 10px"><button id="cbS">標準基準</button><button id="cbL">底値基準</button></div>
+  <div class="cal" id="cal"></div>
+  <div class="sub">日付をタップすると、その日の履歴だけを表示し、記録フォームの日付も合わせます。もう一度タップで解除します。</div>
 </section>
 
 <section class="card">
@@ -123,7 +142,17 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.5em}
 
 <section class="card">
   <h2>履歴（<span id="hm"></span>）</h2>
+  <div id="dayChip"></div>
   <div id="list"></div>
+</section>
+
+<section class="card">
+  <h2>価格の取り込み・照合</h2>
+  <div class="sub" style="margin:0 0 8px">価格をまとめたテキスト（またはCSV）を貼り付けるか、ファイルを選んで「解析する」を押します。</div>
+  <textarea id="impT" placeholder="ここに貼り付け"></textarea>
+  <div class="row"><button id="impF">ファイルを選ぶ</button><button class="pri" id="impGo">解析する</button></div>
+  <input type="file" id="impFile" accept=".txt,.csv,text/plain,text/csv" hidden>
+  <div id="impR"></div>
 </section>
 
 <section class="card">
@@ -170,6 +199,7 @@ function ask(msg,btns){return new Promise(res=>{const m=$('#modal');m.querySelec
 function months(){const s=new Set(recs.map(r=>r.date.slice(0,7)));s.add(todayStr().slice(0,7));s.add(cur);return[...s].sort().reverse()}
 
 function render(){
+  if(lastCur!==cur){dayF='';lastCur=cur}
   const ms=months();
   $('#msel').innerHTML=ms.map(m=>`<option value="${m}"${m===cur?' selected':''}>${ml(m)}</option>`).join('');
   const i=ms.indexOf(cur);
@@ -181,14 +211,16 @@ function render(){
   $('#dLow').textContent=sg(dl);$('#dLow').className=cls(dl);
   $('#dAvg').textContent=ct>0?yen(sp/ct):'—';
   $('#dSp').textContent=yen(sp);$('#dCt').textContent=fmt(ct)+'個';
-  $('#hm').textContent=ml(cur)+'・'+rs.length+'件';
-  $('#list').innerHTML=rs.length?rs.map(r=>{
+  const ls=dayF?rs.filter(r=>r.date===dayF):rs;
+  $('#hm').textContent=ml(cur)+'・'+ls.length+'件';
+  $('#dayChip').innerHTML=dayF?`<div class="chips" style="margin:0 0 8px"><button>${Number(dayF.slice(8))}日のみ表示 ✕</button></div>`:'';
+  $('#list').innerHTML=ls.length?ls.map(r=>{
     const a=r.std-r.spend,b=r.low-r.spend;
     return `<div class="item"><div class="it"><b>${esc(r.store||'（店舗未入力）')}</b><span>${r.date.slice(5).replace('-','/')}</span></div>
     <div class="meta">${r.name?esc(r.name):'（メモなし）'}${r.count>0&&r.low===0&&r.std===0?'<span class="tag">価格未入力</span>':''}</div>
     <div class="kv"><div><em>投入額</em>${yen(r.spend)}</div><div><em>獲得数</em>${fmt(r.count)}個</div>
     <div><em>標準 ${yen(r.std)}</em><b class="${cls(a)}">${sg(a)}</b></div><div><em>底値 ${yen(r.low)}</em><b class="${cls(b)}">${sg(b)}</b></div></div>
-    <div class="act"><button data-e="${r.id}">編集</button><button class="dng" data-d="${r.id}">削除</button></div></div>`}).join(''):'<div class="empty">この月の記録はまだありません</div>';
+    <div class="act"><button data-e="${r.id}">編集</button><button class="dng" data-d="${r.id}">削除</button></div></div>`}).join(''):'<div class="empty">記録はありません</div>';
   const cnt={};recs.forEach(r=>{if(r.store)cnt[r.store]=(cnt[r.store]||0)+1});
   const st=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a]);
   $('#stores').innerHTML=st.map(s=>`<option value="${esc(s)}">`).join('');
@@ -197,6 +229,7 @@ function render(){
   const ks=Object.keys(m).sort((a,b)=>(m[b].sd-m[b].sp)-(m[a].sd-m[a].sp));
   $('#stList').innerHTML=ks.length?ks.map(k=>{const o=m[k],a=o.sd-o.sp,b=o.lo-o.sp;return `<div class="item"><div class="it"><b>${esc(k)}</b><span>${o.n}回</span></div><div class="kv" style="margin-top:6px"><div><em>標準基準</em><b class="${cls(a)}">${sg(a)}</b></div><div><em>底値基準</em><b class="${cls(b)}">${sg(b)}</b></div><div><em>投入額</em>${yen(o.sp)}</div><div><em>獲得 / 平均単価</em>${fmt(o.ct)}個 / ${o.ct?yen(o.sp/o.ct):'—'}</div></div></div>`}).join(''):'<div class="empty">記録がありません</div>';
   $('#stM').className=stAll?'':'pri';$('#stA').className=stAll?'pri':'';
+  renderCal(rs);
 }
 
 function resetForm(keepStore){
@@ -280,7 +313,66 @@ async function restore(text){
 }
 function calc(){const c=num('#fCount');$('#cLow').textContent='合計 '+yen(num('#fLow')*c)+'（'+yen(num('#fLow'))+' × '+fmt(c)+'個）';$('#cStd').textContent='合計 '+yen(num('#fStd')*c)+'（'+yen(num('#fStd'))+' × '+fmt(c)+'個）'}
 ['#fCount','#fLow','#fStd'].forEach(x=>$(x).addEventListener('input',calc));
-let stAll=false;
+let stAll=false,dayF='',lastCur='',calB='std',items=[],sel={},impAll=false,hdr={};
+const cs=n=>{const a=Math.abs(n);return(n>0?'+':n<0?'−':'')+(a>=10000?(a/10000).toFixed(1)+'万':a>=1000?(a/1000).toFixed(1)+'k':a)};
+function renderCal(rs){
+  const[y,mo]=cur.split('-').map(Number),f=new Date(y,mo-1,1).getDay(),dm=new Date(y,mo,0).getDate(),t=todayStr(),net={};
+  rs.forEach(r=>{net[r.date]=(net[r.date]||0)+(calB==='std'?r.std:r.low)-r.spend});
+  let h=['日','月','火','水','木','金','土'].map(w=>`<div class="wd">${w}</div>`).join('')+'<div class="cd no"></div>'.repeat(f);
+  for(let d=1;d<=dm;d++){const ds=cur+'-'+pad(d),v=net[ds];h+=`<button class="cd${ds===dayF?' on':''}${ds===t?' td':''}" data-day="${ds}"><i>${d}</i><b class="${v===undefined?'':cls(v)}">${v===undefined?'':cs(v)}</b></button>`}
+  $('#cal').innerHTML=h;$('#cbS').className=calB==='std'?'pri':'';$('#cbL').className=calB==='std'?'':'pri';
+}
+$('#cbS').onclick=()=>{calB='std';render()};
+$('#cbL').onclick=()=>{calB='low';render()};
+$('#cal').onclick=e=>{const b=e.target.closest('[data-day]');if(!b)return;const d=b.dataset.day;dayF=dayF===d?'':d;if(dayF&&!editId)$('#fDate').value=d;render()};
+$('#dayChip').onclick=()=>{dayF='';render()};
+
+/* 価格の取り込み・照合 */
+function parseItems(t){
+  t=t.replace(/^\ufeff/,'');const out=[],nn=s=>Number(String(s).replace(/,/g,''))||0;let cat='';
+  const m1=t.match(/最安値[^：:\n]*[：:]\s*([\d,]+)円/),m2=t.match(/通常価格[^：:\n]*[：:]\s*([\d,]+)円/);
+  hdr={low:m1?nn(m1[1]):null,std:m2?nn(m2[1]):null};
+  t.split(/\r?\n/).forEach(l=>{l=l.trim();let m;
+    if(m=l.match(/^【(.+?)】/)){cat=m[1].replace(/（[^）]*）/g,'').trim();return}
+    if(m=l.match(/^[・･*•-]\s*(.+?)（(?:[^）\d]*計)?(\d+)[^）]*）\s*[：:]\s*([\d,]+)円\s*\/\s*([\d,]+)円/))out.push({cat,name:m[1].trim(),n:+m[2],low:nn(m[3]),std:nn(m[4])})});
+  if(!out.length&&t.includes(','))parseCSV(t).filter(r=>r.length>=4&&/^\d/.test(String(r[1]).trim())).forEach(r=>out.push({cat:'',name:r[0].trim(),n:nn(r[1]),low:nn(r[2]),std:nn(r[3])}));
+  return out}
+function updSum(id){
+  const r=recs.find(x=>x.id==id),el=document.querySelector('[data-s="'+id+'"]');if(!r||!el)return;
+  const s=(sel[id]||[]).map(i=>items[i]),n=s.reduce((a,i)=>a+i.n,0),lo=s.reduce((a,i)=>a+i.low,0),sd=s.reduce((a,i)=>a+i.std,0);
+  el.textContent=s.length?`${s.length}件選択・個数 ${n}${n!==r.count?'（獲得数 '+r.count+'）':''}・最安 ${yen(lo)} / 通常 ${yen(sd)}`:'未選択';
+  el.className='sub'+(s.length&&n!==r.count?' neg':'')}
+function renderImp(){
+  const el=$('#impR');if(!items.length){el.innerHTML='';return}
+  const tl=items.reduce((a,i)=>a+i.low,0),ts=items.reduce((a,i)=>a+i.std,0),tc=items.reduce((a,i)=>a+i.n,0);
+  const ck=(h,t)=>h==null?'':(h===t?'✓一致':'差 '+sg(t-h));
+  const tg=recs.filter(r=>r.count>0&&(impAll||(r.low===0&&r.std===0))).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+  el.innerHTML=`<div class="kv" style="margin-top:12px"><div><em>読み取った品目</em>${items.length}件・${fmt(tc)}個</div><div><em>最安 合計</em>${yen(tl)} ${ck(hdr.low,tl)}</div><div><em>通常 合計</em>${yen(ts)} ${ck(hdr.std,ts)}</div></div>
+  <div class="sub">反映したい記録を開いて、当てはまる品目にチェックを入れてください。記録の景品メモと名前が近い品目は、あらかじめチェックしてあります。</div>
+  <div class="row"><button id="iU" class="${impAll?'':'pri'}">価格未入力のみ</button><button id="iA" class="${impAll?'pri':''}">すべての記録</button></div>`
+  +(tg.length?tg.map(r=>`<details class="imp"><summary><b>${esc(r.store||'店舗未入力')}</b> ${r.date.slice(5).replace('-','/')} ${esc(r.name||'')}・獲得 ${r.count}個<div class="sub" data-s="${r.id}"></div></summary>${items.map((it,i)=>`<label class="ck"><input type="checkbox" data-r="${r.id}" data-i="${i}"${(sel[r.id]||[]).includes(i)?' checked':''}><span>${esc(it.name)}<em>${it.n}個・最安 ${yen(it.low)} / 通常 ${yen(it.std)}</em></span></label>`).join('')}</details>`).join(''):'<div class="empty">対象の記録がありません</div>')
+  +'<div class="row"><button class="pri" id="iApply">選んだ内容を反映</button></div>';
+  tg.forEach(r=>updSum(r.id))}
+$('#impGo').onclick=()=>{
+  const it=parseItems($('#impT').value);if(!it.length){toast('品目を読み取れませんでした');return}
+  items=it;sel={};impAll=false;
+  recs.filter(r=>r.count>0&&r.low===0&&r.std===0).forEach(r=>{const tk=(r.name||'').split(/[\s、,，・\/／]+/).filter(x=>x.length>=2),a=[];
+    if(tk.length)items.forEach((p,i)=>{if(tk.some(x=>p.name.includes(x)||p.cat.includes(x)))a.push(i)});if(a.length)sel[r.id]=a});
+  renderImp();toast(it.length+'品目を読み取りました')};
+$('#impF').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=e=>{const f=e.target.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{$('#impT').value=String(fr.result);$('#impGo').click()};fr.onerror=()=>toast('読み込めませんでした');fr.readAsText(f);e.target.value=''};
+$('#impR').onchange=e=>{const t=e.target;if(t.dataset.i===undefined)return;const id=t.dataset.r,i=+t.dataset.i;let a=sel[id]||[];a=t.checked?[...new Set([...a,i])]:a.filter(x=>x!==i);sel[id]=a;updSum(id)};
+$('#impR').onclick=async e=>{
+  const id=e.target.id;
+  if(id==='iU'){impAll=false;renderImp()}else if(id==='iA'){impAll=true;renderImp()}
+  else if(id==='iApply'){
+    const ch=Object.keys(sel).filter(k=>sel[k].length&&recs.some(r=>r.id==k));
+    if(!ch.length){toast('反映する記録を選んでください');return}
+    if(!await ask(ch.length+'件の記録の価格を更新します。よろしいですか？',[['反映する',true,'pri'],['やめる',false]]))return;
+    ch.forEach(k=>{const r=recs.find(x=>x.id==k),s=sel[k].map(i=>items[i]),lo=s.reduce((a,i)=>a+i.low,0),sd=s.reduce((a,i)=>a+i.std,0);
+      r.low=lo;r.std=sd;r.lowU=lo%r.count===0?lo/r.count:undefined;r.stdU=sd%r.count===0?sd/r.count:undefined;delete sel[k]});
+    persist();render();renderImp();toast(ch.length+'件に反映しました')}
+};
 $('#stM').onclick=()=>{stAll=false;render()};
 $('#stA').onclick=()=>{stAll=true;render()};
 resetForm(false);render();
